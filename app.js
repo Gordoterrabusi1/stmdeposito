@@ -220,26 +220,24 @@ function refreshFilteredAfterSort() {
  * ======================================================= */
 
 async function loadDashboard(background = false) {
-  const url = `/api/items?sort=${encodeURIComponent(STATE.sort)}&dir=${encodeURIComponent(STATE.dir)}`;
-  const res = await fetch(url);
-  const data = await res.json();
-
-  // Guardamos items y actualizamos KPIs con la vista actual (local/online)
-  
-  STATE.allItems = Array.isArray(data?.items) ? data.items : [];
-  STATE.filtered = STATE.allItems.slice();
-  sortStateCollections();
-  // cachear en sessionStorage para render instantáneo la próxima vez
+  const sort = STATE?.sort ?? 'createdAt';
+  const dir  = STATE?.dir ?? 'desc';
+  const url  = `/api/items?sort=${encodeURIComponent(sort)}&dir=${encodeURIComponent(dir)}`;
   try {
-    sessionStorage.setItem('dashboard_cache_v1', JSON.stringify({ ts: Date.now(), items: STATE.allItems }));
-  } catch {}
-  updateKPIs();
-  if (STATE.searchTerm) {
-    applyFilter(STATE.searchTerm, { skipUpdateSearch: true });
-  } else {
-    renderItems();
+    const res = await fetch(url, { headers: { 'accept': 'application/json' } });
+    const data = await res.json();
+    STATE.allItems = Array.isArray(data?.items) ? data.items : [];
+    STATE.filtered = STATE.allItems.slice();
+    if (typeof sortStateCollections === 'function') sortStateCollections();
+    try { sessionStorage.setItem('dashboard_cache_v1', JSON.stringify({ ts: Date.now(), items: STATE.allItems })); } catch {}
+    if (typeof updateKPIs === 'function') updateKPIs();
+    if (STATE.searchTerm) { if (typeof applyFilter === 'function') applyFilter(STATE.searchTerm); }
+    else { if (typeof renderItems === 'function') renderItems(); }
+    if (typeof renderItems === 'function') renderItems();
+  } catch (e) {
+    try { sessionStorage.removeItem('dashboard_cache_v1'); } catch {}
+    if (typeof renderItems === 'function') renderItems();
   }
-  prefetchRetiradosIfNeeded().catch(()=>{});
 }
 
 function renderItems() {
@@ -524,7 +522,7 @@ function renderItemDetailUI(data) {
           <h3 class="text-sm font-semibold uppercase tracking-wider ${headingClass}">${esc(sideLabel)}</h3>
           <span class="text-sm font-semibold ${summaryTextClass}">Total ${esc(sideLabel)}: <span class="text-base font-bold ${tableTheme.summaryTotalNumberClass}">${fmtInt(grandTotal)}</span></span>
         </div>
-        <div class="${tableTheme.containerClass}">
+        <div class="${tableTheme.containerClass} detail-scroll">
           ${emptyState ? `
             <div class="${tableTheme.emptyStateClass}">Sin talles o colores configurados.</div>
           ` : `
@@ -565,7 +563,7 @@ function renderItemDetailUI(data) {
 
   if (isDarkMode) {
     modalMarkup = `
-      <div class="detail-modal-wrapper">
+      <div class="detail-modal-wrapper has-soft-overlay">
         <div class="detail-modal-card bg-white/95 dark:bg-slate-900/95 backdrop-blur border border-white/60 dark:border-slate-700 rounded-3xl shadow-2xl shadow-blue-100/40 dark:shadow-black/40 max-w-5xl mx-auto">
           <div class="flex flex-wrap items-start justify-between gap-4 px-6 py-6 border-b border-slate-200/90 dark:border-slate-700/80 rounded-t-3xl bg-slate-50/80 dark:bg-slate-800/60">
             <div class="space-y-2 min-w-[220px]">
@@ -1854,23 +1852,18 @@ function hydrateDashboardFromCache() {
     const raw = sessionStorage.getItem('dashboard_cache_v1');
     if (!raw) return false;
     const obj = JSON.parse(raw);
-    if (!obj || !Array.isArray(obj.items)) return false;
-    const TTL = 120000; // 2 minutos
-    const fresh = (Date.now() - (obj.ts||0)) < TTL;
+    if (!obj || !Array.isArray(obj.items) || obj.items.length === 0) return false;
+    const TTL = (typeof CACHE_TTL_MS === 'number') ? CACHE_TTL_MS : 120000;
+    const fresh = (Date.now() - (obj.ts || 0)) < TTL;
     STATE.allItems = obj.items;
     STATE.filtered = obj.items.slice();
-    sortStateCollections();
+    if (typeof sortStateCollections === 'function') sortStateCollections();
     STATE.hydratedFromCache = true;
-    updateKPIs();
-    if (STATE.searchTerm) {
-      applyFilter(STATE.searchTerm, { skipUpdateSearch: true });
-    } else {
-      renderItems();
-    }
+    if (typeof updateKPIs === 'function') updateKPIs();
+    if (STATE.searchTerm) { if (typeof applyFilter === 'function') applyFilter(STATE.searchTerm, { skipUpdateSearch: true }); }
+    else { if (typeof renderItems === 'function') renderItems(); }
     return fresh;
-  } catch {
-    return false;
-  }
+  } catch { return false; }
 }
 
 function prefetchHistoryCacheForSide(side) {
