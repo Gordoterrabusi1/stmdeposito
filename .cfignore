@@ -1,0 +1,11 @@
+# Excluir archivos que no deben subirse a Cloudflare Pages
+node_modules/
+.wrangler/
+*.zip
+stmpaez.zip
+*.log
+package-lock.json
+pnpm-lock.yaml
+yarn.lock
+README*
+*.md
